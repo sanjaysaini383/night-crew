@@ -32,7 +32,9 @@ Use a fork of a real, messy open-source JavaScript/TypeScript project (enough So
 
 ## Risks and fallbacks
 
-- **Tirion headless flags**: `--prompt-permission-mode` and `--access` behaviour is to be confirmed on first run (`tirion --help`). `TIRION_PERMISSION_MODE` and `TIRION_EXTRA_ARGS` exist so the command line can change without code.
+- **Tirion headless flags** (confirmed on Tirion 0.5.0.983): the default `--prompt-permission-mode allow-and-record` approves ordinary requests once but denies network without `--allow-network`, which the crew passes by default. `--result-file` carries the JSON result; timeout exits 143. There is no `--model` flag: use `--build-base-model` via `TIRION_EXTRA_ARGS`. `--access auto` is worth trying if Tirion refuses edits unattended.
+- **Vortex**: `tirion vortex setup --cloud <region> --organization <org> --project <key> < token.txt` in the target repo makes Tirion run SonarQube analysis on its own changes before it finishes (Verify and Solve phases). Do this before the first real run; it is the strongest possible answer to "how well you used Tirion and SonarQube".
+- **Windows idle sleep**: `tirion doctor` warns the PC may sleep after an hour. Before the 6-hour run, set the power plan to never sleep on AC (Settings > System > Power > Screen and sleep), and keep the laptop plugged in.
 - **SonarQube PR analysis delay**: `verify_change` polls up to 15 minutes. If analysis is CI-based on the target, the GitHub Action must run on `pull_request`.
 - **Model cost over 6 hours**: 4 agents per issue, short prompts. Cap with `MAX_ISSUES_PER_NIGHT`. A local model via `OMEGA_MODEL_BASE_URL` works for the agents (Tirion has its own provider setup).
 - **Omega on Windows**: partial support officially, but the runtime, workflow checkpoints and subagent runner all work on this machine (verified). WSL Ubuntu is the fallback.

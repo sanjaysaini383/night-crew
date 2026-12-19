@@ -3,7 +3,7 @@
  * precise task, runs it headless through Omega's CommandSubagentRunner, and keeps a record of
  * what was asked and what came back for every attempt.
  */
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { CommandSubagentRunner, LocalSandbox, createShellSubagentProfile, type Sandbox, type SubagentRunParent } from "@future-agi/omega-core";
 import type { IssueRecord } from "./checkpoint.js";
@@ -37,14 +37,25 @@ export function resolveBinary(bin: string, env: NodeJS.ProcessEnv = process.env,
 export interface TirionArgsOptions {
   cwd: string;
   timeoutSeconds: number;
+  /** --prompt-permission-mode: allow-and-record (Tirion's default), auto-approve-ask, or fail-on-ask. */
   permissionMode?: string;
+  /** Pass --allow-network (default true). Headless Tirion denies network requests without it, which breaks Vortex and package installs. */
+  allowNetwork?: boolean;
+  /** --result-file: where Tirion writes the result-json aggregate, whatever stdout holds. */
+  resultFile?: string;
+  /** Anything else, e.g. ["--access", "auto", "--build-base-model", "<model>"]. */
   extraArgs?: readonly string[];
 }
 
-/** The headless Tirion command line: the answer comes back on stdout as one JSON object. */
+/**
+ * The headless Tirion command line (Tirion 0.5: `tirion help headless`). The answer comes back as one
+ * JSON object on stdout and, when `resultFile` is set, in that file too. Exit 143 means the timeout hit.
+ */
 export function buildTirionArgs(prompt: string, options: TirionArgsOptions): string[] {
-  const args = ["--prompt", prompt, "--cd", options.cwd, "--format", "result-json", "--timeout", String(Math.max(30, Math.floor(options.timeoutSeconds)))];
+  const args = ["--prompt", prompt, "--cd", options.cwd, "--format", "result-json", "--quiet", "--timeout", String(Math.max(30, Math.floor(options.timeoutSeconds)))];
+  if (options.allowNetwork ?? true) args.push("--allow-network");
   if (options.permissionMode) args.push("--prompt-permission-mode", options.permissionMode);
+  if (options.resultFile) args.push("--result-file", options.resultFile);
   if (options.extraArgs?.length) args.push(...options.extraArgs);
   return args;
 }
@@ -121,6 +132,7 @@ export interface RunTirionOptions {
   recordDir: string;
   dryRun: boolean;
   permissionMode?: string;
+  allowNetwork?: boolean;
   extraArgs?: readonly string[];
   runner?: CommandSubagentRunner;
   sandbox?: Sandbox;
@@ -132,6 +144,7 @@ export interface RunTirionOptions {
 export async function runTirion(options: RunTirionOptions): Promise<TirionResult> {
   mkdirSync(options.recordDir, { recursive: true });
   const recordPath = join(options.recordDir, `tirion.${options.attempt}.json`);
+  const resultFile = join(options.recordDir, `tirion.${options.attempt}.result.json`);
   const startedAt = Date.now();
 
   if (options.dryRun) {
@@ -154,7 +167,7 @@ export async function runTirion(options: RunTirionOptions): Promise<TirionResult
     id: "tirion",
     name: "Tirion (Sonar coding agent)",
     command: resolveBinary(options.bin),
-    args: buildTirionArgs(options.prompt, { cwd: options.cwd, timeoutSeconds: options.timeoutSeconds, permissionMode: options.permissionMode, extraArgs: options.extraArgs }),
+    args: buildTirionArgs(options.prompt, { cwd: options.cwd, timeoutSeconds: options.timeoutSeconds, permissionMode: options.permissionMode, allowNetwork: options.allowNetwork, resultFile, extraArgs: options.extraArgs }),
     cwd: options.cwd,
     timeoutMs: (options.timeoutSeconds + 60) * 1000,
     description: "Edits code to fix one SonarQube issue."
@@ -171,7 +184,14 @@ export async function runTirion(options: RunTirionOptions): Promise<TirionResult
     }
   });
 
-  const parsed = parseTirionResult(run.stdout);
+  // Prefer the result file Tirion wrote; fall back to whatever reached stdout.
+  let fileText = "";
+  try {
+    fileText = readFileSync(resultFile, "utf8");
+  } catch {
+    // no result file: the run may have died before writing it
+  }
+  const parsed = parseTirionResult(fileText) ?? parseTirionResult(run.stdout);
   const result: TirionResult = {
     ok: run.exitCode === 0 && !run.timedOut && (parsed?.outcome ?? "completed") !== "failed",
     outcome: run.timedOut ? "timed_out" : parsed?.outcome ?? (run.exitCode === 0 ? "completed" : `exit_${run.exitCode}`),

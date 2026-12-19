@@ -4,8 +4,10 @@ import { buildFixPrompt, buildTirionArgs, changedFilesFromSummary, parseTirionRe
 
 describe("tirion", () => {
   it("builds a headless command line", () => {
-    const args = buildTirionArgs("do it", { cwd: "/repo", timeoutSeconds: 600, permissionMode: "fail-on-ask", extraArgs: ["--allow-network"] });
-    assert.deepEqual(args, ["--prompt", "do it", "--cd", "/repo", "--format", "result-json", "--timeout", "600", "--prompt-permission-mode", "fail-on-ask", "--allow-network"]);
+    const args = buildTirionArgs("do it", { cwd: "/repo", timeoutSeconds: 600, permissionMode: "fail-on-ask", resultFile: "/r/out.json", extraArgs: ["--access", "auto"] });
+    assert.deepEqual(args, ["--prompt", "do it", "--cd", "/repo", "--format", "result-json", "--quiet", "--timeout", "600", "--allow-network", "--prompt-permission-mode", "fail-on-ask", "--result-file", "/r/out.json", "--access", "auto"]);
+    assert.ok(!buildTirionArgs("x", { cwd: "/r", timeoutSeconds: 60, allowNetwork: false }).includes("--allow-network"));
+    assert.equal(buildTirionArgs("x", { cwd: "/r", timeoutSeconds: 5 })[8], "30", "timeout is clamped to at least 30 s");
   });
 
   it("finds the result object even with noise around it", () => {

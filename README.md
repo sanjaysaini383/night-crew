@@ -60,7 +60,7 @@ npm run smoke          # offline: fixture issues, echo model, no Tirion, no netw
 For a real night:
 
 1. Copy `.env.example` to `.env` and fill it in. You need a SonarQube Cloud token, the target project's key, a local clone of the target repo, a GitHub token for it, and a model (`OMEGA_MODEL=anthropic:claude-sonnet-4-6` with `ANTHROPIC_API_KEY`, or a local server via `OMEGA_MODEL_BASE_URL`).
-2. Make sure `tirion` runs in a terminal and has a model provider set up (`tirion auth status`).
+2. Set up Tirion's model provider (`tirion auth login --setup`, then `tirion auth status`). In the target repo, run `tirion vortex setup --cloud <region> --organization <org> --project <key> < token.txt` so Tirion checks its own edits against SonarQube (Vortex) before the crew even opens the PR.
 3. Start the shift and go to bed:
    ```bash
    npm run night

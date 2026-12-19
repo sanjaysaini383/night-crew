@@ -123,6 +123,7 @@ export function createCrewTools(ctx: ToolContext): CrewToolSet {
         recordDir: store.issueDir(key),
         dryRun: config.dryRun,
         permissionMode: process.env.TIRION_PERMISSION_MODE?.trim() || undefined,
+        allowNetwork: process.env.TIRION_ALLOW_NETWORK !== "0",
         extraArgs: process.env.TIRION_EXTRA_ARGS?.trim() ? process.env.TIRION_EXTRA_ARGS.trim().split(/\s+/) : undefined,
         onProgress: (line) => {
           const t = Date.now();

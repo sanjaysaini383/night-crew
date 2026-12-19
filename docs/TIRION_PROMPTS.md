@@ -7,8 +7,8 @@ Before the first prompt: `tirion auth status` (set a provider with `tirion auth 
 ## 1. Orientation
 > Read README.md, docs/PLAN.md and src/. Run `npm test` and `npm run smoke`. Summarise how an issue travels from SonarQube to a merged PR, and list anything that looks unfinished or risky for an unattended 6-hour run.
 
-## 2. Confirm the Tirion headless contract
-> Run `tirion --help` and read docs/automation on tirioncode.com. In src/tirion.ts, make sure buildTirionArgs passes the right flags for an unattended run that is allowed to edit files and run tests without asking (check --prompt-permission-mode, --access, --allow-network). Update .env.example and the README to match. Add a test for any new flag.
+## 2. Vortex and the headless contract
+> Run `tirion help headless` and `tirion vortex --help`. Set up Vortex for the target repo with `tirion vortex setup` (SonarQube Cloud token on stdin) and confirm `tirion vortex status --json` says ready. Then check buildTirionArgs in src/tirion.ts against the real flags (--allow-network, --prompt-permission-mode, --access, --result-file, --build-base-model) and change the defaults if an unattended edit is refused. Update .env.example and the README; add a test for any new flag.
 
 ## 3. First real issue, end to end
 > Using the .env in this repo, run `npx tsx src/night-shift.ts --hours 0.5 --max-issues 1` against the target repo. Fix whatever fails in prepare_branch, tirion_fix or verify_change. Keep the tools idempotent (safe to run twice). Do not weaken any check.
