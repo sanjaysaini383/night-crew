@@ -43,6 +43,8 @@ export interface TirionArgsOptions {
   allowNetwork?: boolean;
   /** --result-file: where Tirion writes the result-json aggregate, whatever stdout holds. */
   resultFile?: string;
+  /** --output-last-message: where Tirion writes the final assistant message. */
+  answerFile?: string;
   /** Anything else, e.g. ["--access", "auto", "--build-base-model", "<model>"]. */
   extraArgs?: readonly string[];
 }
@@ -56,12 +58,40 @@ export function buildTirionArgs(prompt: string, options: TirionArgsOptions): str
   if (options.allowNetwork ?? true) args.push("--allow-network");
   if (options.permissionMode) args.push("--prompt-permission-mode", options.permissionMode);
   if (options.resultFile) args.push("--result-file", options.resultFile);
+  if (options.answerFile) args.push("--output-last-message", options.answerFile);
   if (options.extraArgs?.length) args.push(...options.extraArgs);
   return args;
 }
 
-/** Pulls the final `result-json` object out of stdout, ignoring anything printed around it. */
-export function parseTirionResult(stdout: string): { finalText: string; outcome: string; sessionId?: string; usage?: Record<string, unknown> } | undefined {
+export interface ParsedTirionResult {
+  finalText: string;
+  /** `completed`, `failed`, `cancelled` ... : Tirion's outcome status. */
+  outcome: string;
+  sessionId?: string;
+  usage?: Record<string, unknown>;
+  /** Tirion's own error line, when the run failed before or during the work. */
+  error?: string;
+  exitCode?: number;
+  modelSteps?: number;
+  toolCalls?: number;
+}
+
+const TEXT_FIELDS = ["final_text", "final_message", "answer", "text", "result"];
+
+function firstString(obj: Record<string, unknown>, keys: readonly string[]): string | undefined {
+  for (const key of keys) {
+    const value = obj[key];
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return undefined;
+}
+
+/**
+ * Pulls Tirion's `result-json` aggregate out of stdout or the result file, ignoring anything printed
+ * around it. Understands the schema_version 1 shape (`outcome: { status }`, `exit_code`, `error`) and
+ * the flat shape (`outcome: "completed"`, `final_text`).
+ */
+export function parseTirionResult(stdout: string): ParsedTirionResult | undefined {
   const trimmed = stdout.trim();
   if (!trimmed) return undefined;
   const candidates: string[] = [];
@@ -81,19 +111,28 @@ export function parseTirionResult(stdout: string): { finalText: string; outcome:
     }
   }
   for (const candidate of candidates.reverse()) {
+    let parsed: Record<string, unknown>;
     try {
-      const parsed = JSON.parse(candidate) as Record<string, unknown>;
-      if (typeof parsed.final_text === "string" || typeof parsed.outcome === "string") {
-        return {
-          finalText: typeof parsed.final_text === "string" ? parsed.final_text : "",
-          outcome: typeof parsed.outcome === "string" ? parsed.outcome : "unknown",
-          sessionId: typeof parsed.session_id === "string" ? parsed.session_id : undefined,
-          usage: typeof parsed.usage === "object" && parsed.usage !== null ? (parsed.usage as Record<string, unknown>) : undefined
-        };
-      }
+      parsed = JSON.parse(candidate) as Record<string, unknown>;
     } catch {
-      // not the result object; keep looking
+      continue;
     }
+    const looksLikeResult = "schema_version" in parsed || "outcome" in parsed || "exit_code" in parsed || typeof parsed.final_text === "string";
+    if (!looksLikeResult) continue;
+    const outcomeRaw = parsed.outcome;
+    const outcomeObj = typeof outcomeRaw === "object" && outcomeRaw !== null ? (outcomeRaw as Record<string, unknown>) : undefined;
+    const outcome = typeof outcomeRaw === "string" ? outcomeRaw : typeof outcomeObj?.status === "string" ? outcomeObj.status : "unknown";
+    const error = typeof parsed.error === "string" ? parsed.error : typeof outcomeObj?.error === "string" ? outcomeObj.error : undefined;
+    const finalText = firstString(parsed, TEXT_FIELDS) ?? (outcomeObj ? firstString(outcomeObj, TEXT_FIELDS) : undefined) ?? (error ? `Tirion error: ${error}` : "");
+    const result: ParsedTirionResult = { finalText, outcome };
+    if (typeof parsed.session_id === "string") result.sessionId = parsed.session_id;
+    if (typeof parsed.usage === "object" && parsed.usage !== null) result.usage = parsed.usage as Record<string, unknown>;
+    if (error) result.error = error;
+    if (typeof parsed.exit_code === "number") result.exitCode = parsed.exit_code;
+    if (typeof parsed.model_steps === "number") result.modelSteps = parsed.model_steps;
+    const tools = parsed.tools as Record<string, unknown> | undefined;
+    if (tools && typeof tools.calls === "number") result.toolCalls = tools.calls;
+    return result;
   }
   return undefined;
 }
@@ -145,6 +184,7 @@ export async function runTirion(options: RunTirionOptions): Promise<TirionResult
   mkdirSync(options.recordDir, { recursive: true });
   const recordPath = join(options.recordDir, `tirion.${options.attempt}.json`);
   const resultFile = join(options.recordDir, `tirion.${options.attempt}.result.json`);
+  const answerFile = join(options.recordDir, `tirion.${options.attempt}.answer.md`);
   const startedAt = Date.now();
 
   if (options.dryRun) {
@@ -167,7 +207,7 @@ export async function runTirion(options: RunTirionOptions): Promise<TirionResult
     id: "tirion",
     name: "Tirion (Sonar coding agent)",
     command: resolveBinary(options.bin),
-    args: buildTirionArgs(options.prompt, { cwd: options.cwd, timeoutSeconds: options.timeoutSeconds, permissionMode: options.permissionMode, allowNetwork: options.allowNetwork, resultFile, extraArgs: options.extraArgs }),
+    args: buildTirionArgs(options.prompt, { cwd: options.cwd, timeoutSeconds: options.timeoutSeconds, permissionMode: options.permissionMode, allowNetwork: options.allowNetwork, resultFile, answerFile, extraArgs: options.extraArgs }),
     cwd: options.cwd,
     timeoutMs: (options.timeoutSeconds + 60) * 1000,
     description: "Edits code to fix one SonarQube issue."
@@ -192,10 +232,18 @@ export async function runTirion(options: RunTirionOptions): Promise<TirionResult
     // no result file: the run may have died before writing it
   }
   const parsed = parseTirionResult(fileText) ?? parseTirionResult(run.stdout);
+  let answer = "";
+  try {
+    answer = readFileSync(answerFile, "utf8").trim();
+  } catch {
+    // no answer file: Tirion produced no final message
+  }
+  const failedStatus = parsed?.outcome === "failed" || parsed?.outcome === "cancelled";
+  const finalText = answer || parsed?.finalText || (parsed?.error ? `Tirion error: ${parsed.error}` : run.stdout.trim());
   const result: TirionResult = {
-    ok: run.exitCode === 0 && !run.timedOut && (parsed?.outcome ?? "completed") !== "failed",
-    outcome: run.timedOut ? "timed_out" : parsed?.outcome ?? (run.exitCode === 0 ? "completed" : `exit_${run.exitCode}`),
-    finalText: parsed?.finalText ?? run.stdout.trim(),
+    ok: run.exitCode === 0 && !run.timedOut && !failedStatus,
+    outcome: run.timedOut ? "timed_out" : parsed?.outcome && parsed.outcome !== "unknown" ? parsed.outcome : run.exitCode === 0 ? "completed" : `exit_${run.exitCode}`,
+    finalText,
     sessionId: parsed?.sessionId,
     exitCode: run.exitCode,
     durationMs: Date.now() - startedAt,
@@ -203,7 +251,7 @@ export async function runTirion(options: RunTirionOptions): Promise<TirionResult
     usage: parsed?.usage,
     stderrTail: run.stderr.slice(-2000)
   };
-  writeFileSync(recordPath, JSON.stringify({ prompt: options.prompt, command: run.command, args: run.args.map((a) => (a === options.prompt ? "<prompt>" : a)), result, evidence: run.evidence }, null, 2), "utf8");
+  writeFileSync(recordPath, JSON.stringify({ prompt: options.prompt, command: run.command, args: run.args.map((a) => (a === options.prompt ? "<prompt>" : a)), result, tirion: parsed ?? null, evidence: run.evidence }, null, 2), "utf8");
   return result;
 }
 
