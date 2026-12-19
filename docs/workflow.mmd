@@ -1,0 +1,16 @@
+flowchart TD
+  n_input(["SonarQube issue"])
+  n_plan["Planner writes the task"]
+  n_branch[["Prepare a work branch"]]
+  n_fix[["Tirion makes the change"]]
+  n_verify[["Tests, pull request, SonarQube gate"]]
+  n_review["Reviewer decides"]
+  n_decide[["Merge or hold"]]
+  n_final(["Outcome"])
+  n_input --> n_plan
+  n_plan --> n_branch
+  n_branch --> n_fix
+  n_fix --> n_verify
+  n_verify --> n_review
+  n_review --> n_decide
+  n_decide --> n_final

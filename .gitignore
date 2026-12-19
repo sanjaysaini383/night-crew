@@ -1,0 +1,21 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+
+# Omega local state (journal, memory, traces live under runs/ instead)
+.omega/
+
+# Night Crew run folders are committed on purpose (the 6-hour proof lives there),
+# but scratch checkouts of the target repo are not.
+runs/**/workspace/
+*.log.tmp
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Dry runs and Omega's tool journal are local scratch; real night shifts are committed.
+runs/dry-*/
+runs/**/omega-journal/

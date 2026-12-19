@@ -1,0 +1,149 @@
+{
+  "id": "night-crew-fix-issue",
+  "name": "Night Crew: fix one SonarQube issue",
+  "description": "Planner writes the task, Tirion makes the change, the gate and the Reviewer decide, and nothing merges unless SonarQube passes it.",
+  "entryNodeIds": [
+    "input"
+  ],
+  "outputNodeId": "final",
+  "nodes": [
+    {
+      "id": "input",
+      "kind": "input",
+      "label": "SonarQube issue",
+      "description": "One issue record from the crew's queue."
+    },
+    {
+      "id": "plan",
+      "kind": "agent",
+      "label": "Planner writes the task",
+      "config": {
+        "input": "Write instructions for the coding agent to fix this SonarQube issue.\nIssue key: {{input.key}}\nRule: {{input.rule}} ({{input.type}}, {{input.severity}})\nFile: {{input.component}} line {{input.line}}\nMessage: {{input.message}}\nEstimated effort: {{input.effort}}",
+        "retry": {
+          "maxAttempts": 3,
+          "backoffMs": 2000,
+          "backoffFactor": 2
+        },
+        "agentId": "planner"
+      }
+    },
+    {
+      "id": "branch",
+      "kind": "tool",
+      "label": "Prepare a work branch",
+      "config": {
+        "retry": {
+          "maxAttempts": 2,
+          "backoffMs": 1000
+        },
+        "tool": "prepare_branch",
+        "arguments": {
+          "issueKey": "{{input.key}}"
+        }
+      }
+    },
+    {
+      "id": "fix",
+      "kind": "tool",
+      "label": "Tirion makes the change",
+      "config": {
+        "retry": {
+          "maxAttempts": 2,
+          "backoffMs": 5000
+        },
+        "tool": "tirion_fix",
+        "arguments": {
+          "issueKey": "{{input.key}}",
+          "instructions": "{{nodes.plan.content}}"
+        }
+      }
+    },
+    {
+      "id": "verify",
+      "kind": "tool",
+      "label": "Tests, pull request, SonarQube gate",
+      "config": {
+        "tool": "verify_change",
+        "arguments": {
+          "issueKey": "{{input.key}}"
+        },
+        "failOnError": false
+      }
+    },
+    {
+      "id": "review",
+      "kind": "agent",
+      "label": "Reviewer decides",
+      "config": {
+        "input": "Decide whether this change can merge unattended.\nIssue: {{input.rule}} in {{input.component}}: {{input.message}}\nWhat Tirion reported: {{nodes.fix.content.summary}}\nVerification: {{nodes.verify.content.summary}}\nAnswer with JSON only: {\"decision\": \"merge\" | \"hold\", \"reason\": string}",
+        "retry": {
+          "maxAttempts": 3,
+          "backoffMs": 2000,
+          "backoffFactor": 2
+        },
+        "agentId": "reviewer"
+      }
+    },
+    {
+      "id": "decide",
+      "kind": "tool",
+      "label": "Merge or hold",
+      "config": {
+        "retry": {
+          "maxAttempts": 2,
+          "backoffMs": 2000
+        },
+        "tool": "merge_or_hold",
+        "arguments": {
+          "issueKey": "{{input.key}}",
+          "review": "{{nodes.review.content}}"
+        }
+      }
+    },
+    {
+      "id": "final",
+      "kind": "output",
+      "label": "Outcome",
+      "config": {
+        "inputFrom": "nodes.decide.content"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "input-plan",
+      "source": "input",
+      "target": "plan"
+    },
+    {
+      "id": "plan-branch",
+      "source": "plan",
+      "target": "branch"
+    },
+    {
+      "id": "branch-fix",
+      "source": "branch",
+      "target": "fix"
+    },
+    {
+      "id": "fix-verify",
+      "source": "fix",
+      "target": "verify"
+    },
+    {
+      "id": "verify-review",
+      "source": "verify",
+      "target": "review"
+    },
+    {
+      "id": "review-decide",
+      "source": "review",
+      "target": "decide"
+    },
+    {
+      "id": "decide-final",
+      "source": "decide",
+      "target": "final"
+    }
+  ]
+}

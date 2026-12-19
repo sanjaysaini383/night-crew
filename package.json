@@ -1,0 +1,29 @@
+{
+  "name": "night-crew",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Night Crew: AI agents on Omega that pay down SonarQube tech debt overnight, handing every code change to Tirion and merging nothing until the quality gate passes.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "night": "tsx src/night-shift.ts",
+    "night:resume": "tsx src/night-shift.ts --resume",
+    "smoke": "tsx src/night-shift.ts --dry-run --hours 0.01 --max-issues 2",
+    "report": "tsx src/night-shift.ts --report-only",
+    "export:workflow": "tsx scripts/export-workflow.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test \"test/**/*.test.ts\"",
+    "coverage": "node --import tsx --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \"test/**/*.test.ts\"",
+    "doctor": "omega doctor"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "1.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.21",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
+  }
+}
