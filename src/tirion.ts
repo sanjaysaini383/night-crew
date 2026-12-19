@@ -4,7 +4,7 @@
  * what was asked and what came back for every attempt.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join, posix, win32 } from "node:path";
 import { CommandSubagentRunner, LocalSandbox, createShellSubagentProfile, type Sandbox, type SubagentRunParent } from "@future-agi/omega-core";
 import type { IssueRecord } from "./checkpoint.js";
 
@@ -201,6 +201,7 @@ export async function runTirion(options: RunTirionOptions): Promise<TirionResult
     return result;
   }
 
+  const tirionEnv = tirionEnvironment(process.env);
   const runner = options.runner ?? new CommandSubagentRunner({ defaultTimeoutMs: (options.timeoutSeconds + 60) * 1000 });
   const sandbox = options.sandbox ?? new LocalSandbox(options.cwd);
   const profile = createShellSubagentProfile({
@@ -209,6 +210,7 @@ export async function runTirion(options: RunTirionOptions): Promise<TirionResult
     command: resolveBinary(options.bin),
     args: buildTirionArgs(options.prompt, { cwd: options.cwd, timeoutSeconds: options.timeoutSeconds, permissionMode: options.permissionMode, allowNetwork: options.allowNetwork, resultFile, answerFile, extraArgs: options.extraArgs }),
     cwd: options.cwd,
+    env: tirionEnv,
     timeoutMs: (options.timeoutSeconds + 60) * 1000,
     description: "Edits code to fix one SonarQube issue."
   });
@@ -253,6 +255,25 @@ export async function runTirion(options: RunTirionOptions): Promise<TirionResult
   };
   writeFileSync(recordPath, JSON.stringify({ prompt: options.prompt, command: run.command, args: run.args.map((a) => (a === options.prompt ? "<prompt>" : a)), result, tirion: parsed ?? null, evidence: run.evidence }, null, 2), "utf8");
   return result;
+}
+
+/** The OS variables a child process needs to start at all; everything else from this process is kept out. */
+const BASE_ENV_KEYS = ["PATH", "Path", "PATHEXT", "SystemRoot", "SYSTEMROOT", "ComSpec", "COMSPEC", "windir", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "ProgramData", "USERNAME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TERM", "ProgramFiles", "ProgramFiles(x86)", "CommonProgramFiles", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "SSL_CERT_FILE", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy"];
+
+/**
+ * The environment the Tirion subprocess gets: the OS basics, every TIRION_* variable (provider profile,
+ * base model, offline mode), and an explicit TIRION_HOME so Tirion finds its settings and credentials
+ * even when the sandbox does not inherit the parent's environment. API keys of this process are not passed on.
+ */
+export function tirionEnvironment(env: NodeJS.ProcessEnv, platform = process.platform): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of BASE_ENV_KEYS) if (env[key]) out[key] = env[key] as string;
+  for (const [key, value] of Object.entries(env)) if (key.startsWith("TIRION_") && value) out[key] = value;
+  if (!out.TIRION_HOME) {
+    const home = platform === "win32" ? env.LOCALAPPDATA && win32.join(env.LOCALAPPDATA, "Tirion") : env.HOME && posix.join(env.HOME, ".tirion");
+    if (home) out.TIRION_HOME = home;
+  }
+  return out;
 }
 
 /** Reads the "CHANGED FILES:" line out of Tirion's summary, when it wrote one. */

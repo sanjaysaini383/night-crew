@@ -2,7 +2,7 @@
 
 Tirion must be the main coding tool for this project. The scaffold was generated on day one; the agent logic, tools and tests are built and improved with Tirion from here. Run these in order in a Tirion session opened in the repo root (`tirion`). Commit after each one so the history shows the work.
 
-Before the first prompt: `tirion auth status` (set a provider with `tirion auth login --setup` if needed) and `npm install && npm run smoke`.
+Before the first prompt: `tirion doctor` should show `provider - claude code ok` (Tirion builds through the Claude Code sign-in on this machine; see `user-settings.toml`), then `npm install && npm run smoke`.
 
 ## 1. Orientation
 > Read README.md, docs/PLAN.md and src/. Run `npm test` and `npm run smoke`. Summarise how an issue travels from SonarQube to a merged PR, and list anything that looks unfinished or risky for an unattended 6-hour run.

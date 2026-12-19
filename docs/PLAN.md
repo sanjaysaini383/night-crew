@@ -30,6 +30,11 @@ It maps onto every judging criterion at the top tier:
 
 Use a fork of a real, messy open-source JavaScript/TypeScript project (enough SonarQube findings for six hours of work), with its own SonarQube Cloud project. Do not use employer code. `TARGET_REPO_PATH` is the local clone; `SONAR_PROJECT_KEY` is its SonarQube key.
 
+## Models
+
+- **Tirion**: builds through the `claude_code` provider (the Claude Code Team sign-in on this machine), model `claude-sonnet-5-5`, saved in `%LOCALAPPDATA%\Tirion\config\user-settings.toml`. Verified headless on 19 Dec; subscription-covered.
+- **Omega agents** (Scout, Planner, Reviewer, Reporter): need `OMEGA_MODEL` plus a key in `.env`. Cheapest start: a Gemini API key (free tier) with `OMEGA_MODEL=gemini:<model>`. Alternatives: `anthropic:<model>` with an API key, or a local OpenAI-compatible server via `OMEGA_MODEL_BASE_URL`.
+
 ## Risks and fallbacks
 
 - **Tirion headless flags** (confirmed on Tirion 0.5.0.983): the default `--prompt-permission-mode allow-and-record` approves ordinary requests once but denies network without `--allow-network`, which the crew passes by default. `--result-file` carries the JSON result; timeout exits 143. There is no `--model` flag: use `--build-base-model` via `TIRION_EXTRA_ARGS`. `--access auto` is worth trying if Tirion refuses edits unattended.

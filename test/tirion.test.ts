@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildFixPrompt, buildTirionArgs, changedFilesFromSummary, parseTirionResult, resolveBinary } from "../src/tirion.js";
+import { buildFixPrompt, buildTirionArgs, changedFilesFromSummary, parseTirionResult, resolveBinary, tirionEnvironment } from "../src/tirion.js";
 
 describe("tirion", () => {
   it("builds a headless command line", () => {
@@ -44,6 +44,17 @@ describe("tirion", () => {
     assert.ok(prompt.includes("ts:S1"));
     assert.ok(prompt.includes("Null-check result."));
     assert.ok(prompt.includes("Do not commit"));
+  });
+
+  it("gives the subprocess the OS basics and TIRION_* only, with an explicit home", () => {
+    const env = tirionEnvironment({ PATH: "/bin", LOCALAPPDATA: "C:\\Users\\x\\AppData\\Local", TIRION_BUILD_BASE_MODEL: "m", ANTHROPIC_API_KEY: "secret", SONAR_TOKEN: "secret" }, "win32");
+    assert.equal(env.PATH, "/bin");
+    assert.equal(env.TIRION_BUILD_BASE_MODEL, "m");
+    assert.ok(env.TIRION_HOME.endsWith("Tirion"));
+    assert.equal(env.ANTHROPIC_API_KEY, undefined);
+    assert.equal(env.SONAR_TOKEN, undefined);
+    assert.equal(tirionEnvironment({ HOME: "/home/u" }, "linux").TIRION_HOME, "/home/u/.tirion");
+    assert.equal(tirionEnvironment({ TIRION_HOME: "/custom" }, "linux").TIRION_HOME, "/custom");
   });
 
   it("resolves binaries with Windows extensions and leaves paths alone", () => {
